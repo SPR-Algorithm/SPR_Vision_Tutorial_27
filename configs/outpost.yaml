@@ -1,0 +1,133 @@
+enemy_color: "red"
+#enemy_color: "blue"
+
+#####-----神经网络参数-----#####
+yolo_name: yolov5
+classify_model: assets/tiny_resnet.onnx
+yolo11_model_path: assets/yolo11.xml
+yolov8_model_path: assets/yolov8.xml
+yolov5_model_path: assets/yolov5.xml
+device: CPU
+min_confidence: 0.8
+use_traditional: false
+
+#####-----ROI-----#####
+roi:
+  x: 420
+  y: 50
+  width: 600
+  height: 600
+
+use_roi: false
+
+#####-----tracker参数 (cũ, code mới không dùng)-----#####
+min_detect_count: 5
+max_temp_lost_count: 15
+outpost_max_temp_lost_count: 75
+
+#####-----aimer参数-----#####
+# Hiệu chỉnh trên TẤM CỐ ĐỊNH (standard4_fixed.yaml) rồi chép số y hệt sang standard4_outpost.yaml
+yaw_offset: 0.5 # degree
+pitch_offset: -1.5 # degree
+
+camera_name: "hikrobot"
+exposure_ms: 2
+gain: 16.0
+vid_pid: "2bdf:0001"
+
+R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, -1]
+
+# # 重投影误差: 0.214px
+camera_matrix:
+  [
+    2348.28807,
+    0.00000,
+    715.8871,
+    0.000000,
+    2343.20121,
+    549.08769,
+    0.00000,
+    0.00000,
+    1.00000,
+  ]
+distort_coeffs: [-0.113753, 0.476220, -0.000367, 0.000390, 0.000000]
+
+R_camera2gimbal:
+  [
+    -0.0097593608923142363,
+    0.014906909346876499,
+    0.9998412568646573,
+    -0.99740747610409053,
+    -0.07143632359391644,
+    -0.0086705411049835795,
+    0.0712957325976913,
+    -0.99733376345389468,
+    0.015565435690953719,
+  ]
+t_camera2gimbal:
+  [0.02663681156986614, -0.00018454730148609257, 0.10511518672308437]
+
+#####-----gimbal参数-----#####
+com_port: "/dev/ttyUSB0"
+
+#####-----buff_detector参数-----#####
+model: "assets/buffer-0624.xml"
+
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.520 # s
+predict_time: 0.100 # s
+
+#####----- Hardware & Latency -----#####
+execution_delay_ms: 20.0      # tiền đồn: đạn TRỄ sau tấm -> tăng; VƯỢT trước tấm -> giảm
+t_gimbal_muzzle: [0.0, 0.0, 0.0]
+
+#####----- Bắn -----#####
+fire_enabled: false           # ĐỔI true khi đã bám ổn định (mặc định trong code = false -> không bắn)
+bullet_speed: 24.0            # m/s, đo thực tế. Bắn xa bị THẤP -> giảm; bị CAO -> tăng
+max_fire_visibility_deg: 60.0 # không bắn khi tấm nghiêng quá góc này
+
+#####-----planner-----#####
+fire_thresh: 0.0035
+
+max_yaw_acc: 50
+Q_yaw: [9e6, 0]
+R_yaw: [1]
+
+max_pitch_acc: 100
+Q_pitch: [9e6, 0]
+R_pitch: [1]
+
+tracker:
+  max_lost_time_s: 0.5
+  confirm_frames: 3
+
+# ============ TARGET: TIỀN ĐỒN (Task 2) ============
+target:
+  mode: outpost
+  output_mode: predict     # raw | filter | predict
+
+  fx: 2348.28              # xe thật
+  sigma_pix: 1.0
+  plate_width: 0.135
+  depth_scale: 1.0
+  sigma_floor: 0.01
+  R_yaw: 0.03              # NIS trung bình > 4 hoặc reject nhiều -> tăng 0.05
+  use_yaw: true
+  gate_chi2: 13.28
+  gate_chi2_3dof: 11.34
+  reset_dt: 0.6
+  max_predict_s: 2.0       # PHẢI > độ trễ + thời gian bay + HALF_HORIZON*DT của planner
+  reinit_after_rejects: 10 # dừng/đảo chiều -> khởi tạo lại sau 10 frame bị loại
+
+  r0: 0.275                # Ø550 mm
+  sigma_alpha: 3.0         # rad/s² (độ lệch chuẩn). 30 quá lớn -> ω nhiễu, đạn lệch ~5 cm
+  q_center: 0.001
+  outpost_by_name: true    # nếu detector gán sai class tiền đồn: đặt false
+  outpost_class_id: -1
+  yaw_flip: true           # Solver dùng yaw hướng VÀO (quy ước planner). KIỂM TRA: tâm phải XA camera hơn tấm
+
+  # ---- hình học đã biết, TÙY CHỌN (vòng đầu trượt theo phương đứng thì bật) ----
+  # fix_geometry: false
+  # plate_heights: [-0.102, 0.0, 0.102]   # 1114/1216/1318 mm; thứ tự theo chiều tăng góc slot
+  # center_z_prior: 1.216                 # z tâm trong world gốc gimbal: 1.216 - độ cao gimbal. ĐO LẠI
+  # plate_angles_deg: [0, 120, 240]

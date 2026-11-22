@@ -116,6 +116,10 @@ Target::Target(const std::string &config_path) : config_path_(config_path)
     tools::logger()->info("Target: mode={} output={} use_yaw={} gate={:.2f} height_prior={} fix_geometry={}",
                           auto_mode_ ? "auto" : (mode_cfg_outpost_ ? "outpost" : "plate"), om, prm_.use_yaw,
                           prm_.use_yaw ? prm_.gate_chi2_4 : prm_.gate_chi2_3, has_height_prior_, prm_.fix_geometry);
+    tools::logger()->info("Target: fx={:.1f} R_yaw={:.3f} sigma_alpha={:.2f} yaw_flip={} max_predict_s={:.2f} "
+                          "reset_dt={:.2f} reinit_after_rejects={}",
+                          prm_.fx, prm_.R_yaw, prm_.sigma_alpha, prm_.yaw_flip, prm_.max_predict_s, prm_.reset_dt,
+                          prm_.reinit_after_rejects);
   }
   catch (const std::exception &e)
   {
@@ -509,7 +513,10 @@ Prediction Target::predict(TimePoint query_time) const
 
   if (output_mode_ == OutputMode::Raw)
   {
-    pred.armors.push_back(PredictedArmor{last_obs_xyza_, last_obs_id_});
+    // last_obs_xyza_ đang theo quy ước NỘI BỘ (đã cộng π nếu yaw_flip) -> trả về quy ước Solver.
+    Eigen::Vector4d o = last_obs_xyza_;
+    if (mode_ == TargetMode::Outpost && prm_.yaw_flip) o(3) = wrap_pi(o(3) - kPi);
+    pred.armors.push_back(PredictedArmor{o, last_obs_id_ >= 0 ? last_obs_id_ : 0});
     pred.valid = true;
     return pred;
   }
@@ -527,7 +534,15 @@ Prediction Target::predict(TimePoint query_time) const
   else
   {
     xp(O_TH) = wrap_pi(xp(O_TH) + xp(O_W) * dt);
-    for (int k = 0; k < 3; ++k) pred.armors.push_back(PredictedArmor{h_model(xp, k), k});
+    for (int k = 0; k < 3; ++k)
+    {
+      // h_model cho yaw = pháp tuyến RA NGOÀI (quy ước nội bộ của EKF).
+      // Planner/Solver dùng quy ước của Solver: tấm quay về camera có yaw ≈ hướng nhìn.
+      // measure() đã cộng π khi yaw_flip, nên ở đầu ra phải trừ lại π để hai phía khớp nhau.
+      Eigen::Vector4d a = h_model(xp, k);
+      if (prm_.yaw_flip) a(3) = wrap_pi(a(3) - kPi);
+      pred.armors.push_back(PredictedArmor{a, k});
+    }
   }
   pred.valid = true;
   return pred;

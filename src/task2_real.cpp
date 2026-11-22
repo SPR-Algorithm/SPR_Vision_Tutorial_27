@@ -1,8 +1,11 @@
 #include <chrono>
+#include <cmath>
+#include <ctime>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <list>
+#include <sstream>
 #include <opencv2/opencv.hpp>
 #include <yaml-cpp/yaml.h>
 
@@ -21,6 +24,20 @@
 
 const std::string keys = "{help h usage ? | | 输出命令行参数说明}"
                          "{@config-path   | | yaml配置文件路径 }";
+
+namespace
+{
+// Tên file log theo thời gian để mỗi lần chạy không ghi đè lần trước.
+std::string make_csv_path()
+{
+  const std::time_t now = std::time(nullptr);
+  std::tm tm{};
+  localtime_r(&now, &tm);
+  std::ostringstream ss;
+  ss << "/tmp/real_exp_" << std::put_time(&tm, "%Y%m%d_%H%M%S") << ".csv";
+  return ss.str();
+}
+}  // namespace
 
 int main(int argc, char *argv[])
 {
@@ -47,17 +64,28 @@ int main(int argc, char *argv[])
   const double bullet_speed = config["bullet_speed"].as<double>(25.0);
   const double execution_delay_s = config["execution_delay_ms"].as<double>(20.0) / 1000.0;
   const bool fire_enabled = config["fire_enabled"].as<bool>(false);  // mặc định KHÔNG bắn khi thử
+  // Chỉ bắn khi tấm tại thời điểm đạn tới nghiêng không quá ngưỡng này (đạn dễ nảy khi nghiêng gắt).
+  const double max_fire_vis_rad = config["max_fire_visibility_deg"].as<double>(60.0) * M_PI / 180.0;
   Eigen::Vector3d t_gimbal_muzzle(0, 0, 0);
   if (config["t_gimbal_muzzle"])
   {
     const auto arr = config["t_gimbal_muzzle"].as<std::vector<double>>();
-    t_gimbal_muzzle = Eigen::Vector3d(arr[0], arr[1], arr[2]);
+    if (arr.size() == 3) t_gimbal_muzzle = Eigen::Vector3d(arr[0], arr[1], arr[2]);
   }
 
+  tools::logger()->info("task2_real: config={} bullet_speed={:.2f} delay={:.1f}ms fire_enabled={} "
+                        "max_fire_vis={:.0f}deg",
+                        config_path, bullet_speed, execution_delay_s * 1000.0, fire_enabled,
+                        max_fire_vis_rad * 180.0 / M_PI);
+  if (!fire_enabled) tools::logger()->warn("task2_real: fire_enabled=false -> KHONG BAN");
+
   // ---- 3. Log CSV (để vẽ báo cáo offline) ----
-  std::ofstream csv("/tmp/real_exp_log.csv");
+  const std::string csv_path = make_csv_path();
+  std::ofstream csv(csv_path);
+  tools::logger()->info("task2_real: CSV -> {}", csv_path);
   csv << "time,state,obs_x,obs_y,obs_z,obs_yaw,est_x,est_y,est_z,est_vx,est_vy,est_vz,est_yaw,est_vyaw,nis,"
-         "aim_x,aim_y,aim_z,aim_yaw,plan_yaw,plan_pitch,gimbal_yaw,gimbal_pitch,tracking_error\n";
+         "aim_x,aim_y,aim_z,aim_yaw,plan_yaw,plan_pitch,gimbal_yaw,gimbal_pitch,tracking_error,"
+         "aim_id,aim_vis_deg,fly_time,fire\n";
   csv << std::fixed << std::setprecision(6);
   int csv_lines = 0;
 
@@ -107,10 +135,12 @@ int main(int argc, char *argv[])
       context.prediction_delay_s = std::chrono::duration<double>(now - t).count() + execution_delay_s;
       auto plan = planner.plan(target, bullet_speed, context);
 
-      // G. Gửi lệnh. Coasting thì không bắn.
+      // G. Gửi lệnh. Coasting hoặc tấm nghiêng quá gắt thì không bắn.
+      bool fire = false;
       if (plan.control)
       {
-        const bool fire = fire_enabled && plan.fire && !tracker.coasting();
+        const bool vis_ok = std::abs(plan.aim_visibility_angle) < max_fire_vis_rad;
+        fire = fire_enabled && plan.fire && vis_ok && !tracker.coasting();
         gimbal.send(true, fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
                     plan.pitch_acc);
       }
@@ -130,6 +160,7 @@ int main(int argc, char *argv[])
         j["plan"]["pitch"] = plan.pitch;
         j["plan"]["valid"] = plan.control;
         j["plan"]["error"] = plan.tracking_error;
+        j["plan"]["fire"] = fire;
         j["target"]["yaw"] = plan.target_yaw;
         j["gimbal"]["yaw"] = auto_aim::debug::gimbal_yaw(q_world_gimbal);
         j["gimbal"]["pitch"] = auto_aim::debug::gimbal_pitch(q_world_gimbal);
@@ -137,7 +168,7 @@ int main(int argc, char *argv[])
         plotter.plot(j);
 
         auto num = [&](const char *a, const char *b, double def = 0.0) {
-          return j.contains(a) && j[a].contains(b) ? j[a][b].get<double>() : def;
+          return j.contains(a) && j[a].contains(b) && j[a][b].is_number() ? j[a][b].get<double>() : def;
         };
         csv << j["time"].get<double>() << "," << tracker.state() << "," << num("obs", "x") << ","
             << num("obs", "y") << "," << num("obs", "z") << "," << num("obs", "yaw") << ","
@@ -146,7 +177,9 @@ int main(int argc, char *argv[])
             << num("est", "yaw") << "," << num("est", "vyaw") << "," << num("est", "nis") << ","
             << num("aim", "x") << "," << num("aim", "y") << "," << num("aim", "z") << ","
             << num("aim", "yaw") << "," << num("plan", "yaw") << "," << num("plan", "pitch") << ","
-            << num("gimbal", "yaw") << "," << num("gimbal", "pitch") << "," << num("plan", "error") << "\n";
+            << num("gimbal", "yaw") << "," << num("gimbal", "pitch") << "," << num("plan", "error") << ","
+            << plan.aim_id << "," << plan.aim_visibility_angle * 180.0 / M_PI << "," << plan.fly_time << ","
+            << (fire ? 1 : 0) << "\n";
         if (++csv_lines % 50 == 0) csv.flush();
       }
     }
