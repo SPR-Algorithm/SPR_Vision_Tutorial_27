@@ -41,6 +41,8 @@ std::string make_csv_path()
 
 int main(int argc, char *argv[])
 {
+  setenv("QT_QPA_PLATFORM", "xcb", 1); 
+  cv::namedWindow("HikRobot Debug", cv::WINDOW_NORMAL);
   cv::CommandLineParser cli(argc, argv, keys);
   auto config_path = cli.get<std::string>("@config-path");
   if (cli.has("help") || !cli.has("@config-path"))
@@ -53,6 +55,7 @@ int main(int argc, char *argv[])
   tools::Exiter exiter;  // bắt Ctrl+C để thoát an toàn
   tools::Plotter plotter;
   io::Camera camera(config_path);
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
   io::Gimbal gimbal(config_path);
   auto_aim::YOLO yolo(config_path, true);
   auto_aim::Solver solver(config_path);
@@ -60,7 +63,7 @@ int main(int argc, char *argv[])
   auto_aim::Planner planner(config_path);
 
   // ---- 2. Đọc config ----
-  const YAML::Node config = YAML::LoadFile(config_path);
+  const YAML::Node config = YAML:q:LoadFile(config_path);
   const double bullet_speed = config["bullet_speed"].as<double>(25.0);
   const double execution_delay_s = config["execution_delay_ms"].as<double>(20.0) / 1000.0;
   const bool fire_enabled = config["fire_enabled"].as<bool>(false);  // mặc định KHÔNG bắn khi thử
@@ -78,6 +81,7 @@ int main(int argc, char *argv[])
                         config_path, bullet_speed, execution_delay_s * 1000.0, fire_enabled,
                         max_fire_vis_rad * 180.0 / M_PI);
   if (!fire_enabled) tools::logger()->warn("task2_real: fire_enabled=false -> KHONG BAN");
+  const bool show_window = config["debug_display"]["window"]["enabled"].as<bool>(false);
 
   // ---- 3. Log CSV (để vẽ báo cáo offline) ----
   const std::string csv_path = make_csv_path();
@@ -103,6 +107,8 @@ int main(int argc, char *argv[])
     {
       // A. Ảnh + thời điểm chụp (t là timestamp ảnh, dùng xuyên suốt pipeline)
       camera.read(img, t);
+      // [DEBUG]
+      std::cout << "[DEBUG] Kich thuoc anh: " << img.cols << "x" << img.rows << " | show_window=" << show_window << std::endl;
       if (img.empty()) continue;
 
       // B. Tư thế gimbal tại đúng thời điểm chụp (nội suy quaternion)
@@ -111,14 +117,39 @@ int main(int argc, char *argv[])
       // C. Detect
       auto armors = yolo.detect(img, frame_count++);
 
-      // D. PnP. Camera đặt ≈ trục gimbal; ngoại tham cam->gimbal do Solver đọc từ YAML.
-      solver.set_world_camera_pose(q_world_gimbal, Eigen::Vector3d::Zero());
+      // D. PnP. Dùng ngoại tham thật trong YAML (R/t_camera2gimbal, R_gimbal2imubody).
+      // KHÔNG dùng set_world_camera_pose: hàm đó dành cho simulator, nó ghi đè R/t thành camera lý tưởng.
+      solver.set_R_gimbal2world(q_world_gimbal);
       std::list<auto_aim::Armor> observations;
       for (auto &armor : armors)
         if (solver.try_solve(armor)) observations.push_back(armor);
 
-      // E. Tracker: LUÔN gọi, kể cả khi rỗng (để bám mù ngắn hạn thay vì nhả gimbal ngay)
+      // E. Tracker: LUÔN gọi, kể cả khi rỗng
       auto target_opt = tracker.track(observations, t);
+
+      // ==========================================
+      // Hiển thị camera (đặt TRƯỚC continue để luôn cập nhật)
+      // Xám: YOLO thấy | Xanh lá: qua PnP, đưa vào filter
+      // ==========================================
+      if (show_window)
+      {
+        cv::Mat dbg = img.clone();
+        for (const auto &a : armors)
+          for (int i = 0; i < 4; ++i)
+            cv::line(dbg, a.points[i], a.points[(i + 1) % 4], cv::Scalar(128, 128, 128), 1);
+        for (const auto &a : observations)
+          for (int i = 0; i < 4; ++i)
+            cv::line(dbg, a.points[i], a.points[(i + 1) % 4], cv::Scalar(0, 255, 0), 2);
+        cv::putText(dbg, fmt::format("{} | yolo={} obs={}", tracker.state(), armors.size(), observations.size()),
+                    cv::Point(20, 40), cv::FONT_HERSHEY_SIMPLEX, 1.0, cv::Scalar(0, 255, 255), 2);
+        cv::resize(dbg, dbg, {}, 0.5, 0.5);
+        std::cout << "[DEBUG 2] Dang goi imshow..." << std::endl;
+        cv::imshow("HikRobot Debug", dbg);
+        std::cout << "[DEBUG 3] Da goi imshow xong!" << std::endl;
+        cv::imshow("HikRobot Debug", dbg);
+        cv::waitKey(1);
+      }
+
       if (!target_opt.has_value())
       {
         send_idle();
@@ -140,7 +171,7 @@ int main(int argc, char *argv[])
       if (plan.control)
       {
         const bool vis_ok = std::abs(plan.aim_visibility_angle) < max_fire_vis_rad;
-        fire = fire_enabled && plan.fire && vis_ok && !tracker.coasting();
+        fire = fire_enabled && plan.fire && vis_ok && !tracker.coasting() && target.stable();
         gimbal.send(true, fire, plan.yaw, plan.yaw_vel, plan.yaw_acc, plan.pitch, plan.pitch_vel,
                     plan.pitch_acc);
       }

@@ -97,6 +97,7 @@ max_pitch_acc: 100
 Q_pitch: [9e6, 0]
 R_pitch: [1]
 
+
 tracker:
   max_lost_time_s: 0.5
   confirm_frames: 3

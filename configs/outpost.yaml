@@ -1,5 +1,5 @@
 enemy_color: "red"
-#enemy_color: "blue"
+# enemy_color: "blue"
 
 #####-----神经网络参数-----#####
 yolo_name: yolov5
@@ -11,8 +11,27 @@ device: CPU
 min_confidence: 0.8
 use_traditional: false
 
+
+#####-----web_debug_display-----#####
+debug_display:
+  window:
+    enabled: true
+    auto_detect: true
+  web:
+    enabled: false
+    port: 8080
+
+#####-----debug_bus-----#####
+debug_bus:
+  sinks:
+    web:
+      enabled: true
+      port: 8080
+      bind: "0.0.0.0"
+
+
 #####-----ROI-----#####
-roi:
+roi: 
   x: 420
   y: 50
   width: 600
@@ -20,71 +39,73 @@ roi:
 
 use_roi: false
 
-#####-----tracker参数 (cũ, code mới không dùng)-----#####
+#####-----传统方法参数-----#####
+threshold: 150
+max_angle_error: 45 # degree
+min_lightbar_ratio: 1.5
+max_lightbar_ratio: 20
+min_lightbar_length: 8
+min_armor_ratio: 1
+max_armor_ratio: 5
+max_side_ratio: 1.5
+max_rectangular_error: 25 # degree
+
+#####-----tracker参数-----#####
 min_detect_count: 5
 max_temp_lost_count: 15
 outpost_max_temp_lost_count: 75
 
 #####-----aimer参数-----#####
-# Hiệu chỉnh trên TẤM CỐ ĐỊNH (standard4_fixed.yaml) rồi chép số y hệt sang standard4_outpost.yaml
-yaw_offset: 0.5 # degree
-pitch_offset: -1.5 # degree
+yaw_offset: -1.5 # degree -2.5
+pitch_offset: 4.5 # degree 2
+comming_angle: 55 # degree
+leaving_angle: 20 # degree
+decision_speed: 7 # rad/s
+high_speed_delay_time: 0.0 # s
+low_speed_delay_time: 0.2 # s planner use this value
+
+#####-----shooter参数-----#####
+first_tolerance: 3 # 近距离射击容差，degree
+second_tolerance: 2 # 远距离射击容差，degree
+judge_distance: 2 #距离判断阈值
+auto_fire: true # 是否由自瞄控制射击
+
+# camera_name: "hikrobot"
+# exposure_ms: 2.5
+# gain: 16.9
+# vid_pid: "2bdf:0001"
 
 camera_name: "hikrobot"
-exposure_ms: 2
-gain: 16.0
+exposure_ms: 2.5
+gain: 16.9
 vid_pid: "2bdf:0001"
 
-R_gimbal2imubody: [0, 1, 0, -1, 0, 0, 0, 0, -1]
+#  1  0  0
+#  0  1  0
+#  0  0  1
+R_gimbal2imubody: [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
-# # 重投影误差: 0.214px
-camera_matrix:
-  [
-    2348.28807,
-    0.00000,
-    715.8871,
-    0.000000,
-    2343.20121,
-    549.08769,
-    0.00000,
-    0.00000,
-    1.00000,
-  ]
-distort_coeffs: [-0.113753, 0.476220, -0.000367, 0.000390, 0.000000]
+# 2026-11-22 迈德威视标定结果，当前配海康使用，需重新验证
+camera_matrix: [2083.84425847, 0, 630.703549074, 0, 2083.68790022, 514.961789114, 0, 0, 1]
+distort_coeffs: [-0.0279874942841, 0.134489877129, 0.000757734889389, 9.47599390347e-05, 0]
 
-R_camera2gimbal:
-  [
-    -0.0097593608923142363,
-    0.014906909346876499,
-    0.9998412568646573,
-    -0.99740747610409053,
-    -0.07143632359391644,
-    -0.0086705411049835795,
-    0.0712957325976913,
-    -0.99733376345389468,
-    0.015565435690953719,
-  ]
-t_camera2gimbal:
-  [0.02663681156986614, -0.00018454730148609257, 0.10511518672308437]
+R_camera2gimbal: [0.0824796154344, -0.0876540370023, 0.992730518739, -0.995011857976, 0.0488423926497, 0.0869817404232, -0.0561116344851, -0.99495285842, -0.0831883044541]
+t_camera2gimbal: [0.137933355183, -0.0427936270302, 0.0645619207052]
+
+#####-----cboard参数-----#####
+quaternion_canid: 0x100
+bullet_speed_canid: 0x101
+send_canid: 0xff
+can_interface: "can0"
 
 #####-----gimbal参数-----#####
 com_port: "/dev/ttyUSB0"
+baud_rate: 921600
 
-#####-----buff_detector参数-----#####
-model: "assets/buffer-0624.xml"
-
-#####-----buff_aimer参数-----#####
-fire_gap_time: 0.520 # s
-predict_time: 0.100 # s
-
-#####----- Hardware & Latency -----#####
-execution_delay_ms: 20.0      # tiền đồn: đạn TRỄ sau tấm -> tăng; VƯỢT trước tấm -> giảm
-t_gimbal_muzzle: [0.0, 0.0, 0.0]
-
-#####----- Bắn -----#####
-fire_enabled: false           # ĐỔI true khi đã bám ổn định (mặc định trong code = false -> không bắn)
-bullet_speed: 24.0            # m/s, đo thực tế. Bắn xa bị THẤP -> giảm; bị CAO -> tăng
-max_fire_visibility_deg: 60.0 # không bắn khi tấm nghiêng quá góc này
+yaw_kp: 0
+yaw_kd: 0
+pitch_kp: 0
+pitch_kd: 0
 
 #####-----planner-----#####
 fire_thresh: 0.0035
@@ -97,10 +118,49 @@ max_pitch_acc: 100
 Q_pitch: [9e6, 0]
 R_pitch: [1]
 
-tracker:
-  max_lost_time_s: 0.5
-  confirm_frames: 3
+#####-----buff_detector参数-----#####
+model: "assets/buffer-0624.xml"
 
+#####-----buff_aimer参数-----#####
+fire_gap_time: 0.700   # s
+predict_time: 0.120     # s
+
+#####-----滤波器参数集（基于角速度自动切换）-----#####
+# 角速度阈值从小到大排列，当前 |w| < threshold 时使用该参数集
+# v1: 位置过程噪声（越大跟踪越快但越抖）
+# v2: 角度过程噪声（越大角度响应越快）
+# R_yaw/R_pitch/R_distance: 观测噪声（越小越信任观测值）
+filter_param_sets:
+  - name: "slow"
+    v1: 10.0
+    v2: 0.5
+    R_yaw: 0.004
+    R_pitch: 0.004
+    R_distance: 0.09
+    angular_velocity_threshold: 2.0   # |w| < 2 rad/s 时使用此参数集（慢速/旋转目标）
+  - name: "normal"
+    v1: 100.0
+    v2: 400.0
+    R_yaw: 0.004
+    R_pitch: 0.004
+    R_distance: 0.09
+    angular_velocity_threshold: 8.0   # 2 <= |w| < 8 时使用（常规目标）
+  - name: "fast"
+    v1: 500.0
+    v2: 1000.0
+    R_yaw: 0.002
+    R_pitch: 0.002
+    R_distance: 0.05
+    angular_velocity_threshold: 999.0 # |w| >= 8 时使用（快速平移目标）
+
+tracker:
+  max_lost_time_s: 0.5     # mất quan sát quá lâu thì bỏ; nên <= target.reset_dt (0.6)
+  confirm_frames: 3        # số frame xác nhận trước khi cho gimbal bám
+
+bullet_speed: 25.0            # m/s, mặc định 25. Đặt bằng tốc độ đạn thật
+execution_delay_ms: 20.0      # ms, mặc định 20. Độ trễ từ lệnh đến khi nòng chuyển động
+fire_enabled: false           # mặc định false. Chỉ đặt true khi đã bắn tĩnh trúng
+t_gimbal_muzzle: [0.0, 0.0, 0.0]   # m, vị trí nòng so với gimbal, đo lại
 # ============ TARGET: TIỀN ĐỒN (Task 2) ============
 target:
   mode: outpost
@@ -120,11 +180,20 @@ target:
   reinit_after_rejects: 10 # dừng/đảo chiều -> khởi tạo lại sau 10 frame bị loại
 
   r0: 0.275                # Ø550 mm
-  sigma_alpha: 3.0         # rad/s² (độ lệch chuẩn). 30 quá lớn -> ω nhiễu, đạn lệch ~5 cm
+  sigma_alpha: 2.0         # rad/s² (độ lệch chuẩn)
   q_center: 0.001
   outpost_by_name: true    # nếu detector gán sai class tiền đồn: đặt false
   outpost_class_id: -1
   yaw_flip: true           # Solver dùng yaw hướng VÀO (quy ước planner). KIỂM TRA: tâm phải XA camera hơn tấm
+
+    # ---- dừng / đổi chiều đột ngột ----
+  maneuver_nis: 9.49        # χ² 95%, 4 bậc tự do
+  maneuver_frames: 3
+  inflate_omega: 3.0        # rad/s; ≈ biên độ đổi ω lớn nhất (2.5 -> -2.5 cần ~5, nhưng gán lại mỗi frame nên 3 là đủ)
+  inflate_theta: 0.3        # rad
+  settle_frames: 8          # ~80 ms ở 100 fps
+  fire_max_omega_std: 0.4   # rad/s
+  hold_when_unstable: true
 
   # ---- hình học đã biết, TÙY CHỌN (vòng đầu trượt theo phương đứng thì bật) ----
   # fix_geometry: false

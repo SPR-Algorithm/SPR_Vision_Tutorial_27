@@ -83,6 +83,14 @@ Target::Target(const std::string &config_path) : config_path_(config_path)
     prm_.fix_geometry = cfg["fix_geometry"].as<bool>(prm_.fix_geometry);
     d("center_z_prior", prm_.center_z_prior);
 
+    d("maneuver_nis", prm_.maneuver_nis);
+    prm_.maneuver_frames = cfg["maneuver_frames"].as<int>(prm_.maneuver_frames);
+    d("inflate_omega", prm_.inflate_omega);
+    d("inflate_theta", prm_.inflate_theta);
+    prm_.settle_frames = cfg["settle_frames"].as<int>(prm_.settle_frames);
+    d("fire_max_omega_std", prm_.fire_max_omega_std);
+    prm_.hold_when_unstable = cfg["hold_when_unstable"].as<bool>(prm_.hold_when_unstable);
+
     // Độ cao và góc 3 tấm. Không khai báo thì không dùng độ cao.
     if (const YAML::Node n = cfg["plate_heights"])
     {
@@ -139,6 +147,8 @@ void Target::reset()
   num_matched_ = 0;
   reject_streak_ = 0;
   mode_ = mode_cfg_outpost_ ? TargetMode::Outpost : TargetMode::Plate;  // auto: chốt lại khi khởi tạo
+  high_nis_streak_ = 0;
+  settle_frames_ = 0;
 }
 
 // ============================================================
@@ -319,6 +329,8 @@ bool Target::initialize(const std::vector<const Armor *> &obs, TimePoint ts)
   num_matched_ = 1;
   nis_ = 0.0;
   reject_streak_ = 0;
+  high_nis_streak_ = 0;
+  settle_frames_ = 0;
   return true;
 }
 
@@ -441,6 +453,28 @@ bool Target::associate_and_correct(const std::vector<const Armor *> &obs)
   return matched > 0;
 }
 
+// Dừng / đảo chiều: chỉ ω (và θ) thay đổi, hình học (tâm, r, z_k) giữ nguyên.
+// Tách ω khỏi phần còn lại (P vẫn bán xác định dương vì là ma trận khối chéo) rồi nới rộng,
+// để correct tiếp theo sửa ω nhanh mà không kéo tâm/r đi theo.
+void Target::inflate_rotation()
+{
+  if (mode_ != TargetMode::Outpost) return;
+  for (int i = 0; i < kStateDim; ++i)
+    if (i != O_W) ekf_.P(O_W, i) = ekf_.P(i, O_W) = 0.0;
+  ekf_.P(O_W, O_W) += prm_.inflate_omega * prm_.inflate_omega;
+  ekf_.P(O_TH, O_TH) += prm_.inflate_theta * prm_.inflate_theta;
+  high_nis_streak_ = 0;
+  settle_frames_ = 0;
+}
+
+bool Target::stable() const
+{
+  if (!initialized_) return false;
+  if (mode_ != TargetMode::Outpost) return true;
+  return settle_frames_ >= prm_.settle_frames &&
+         std::sqrt(std::max(ekf_.P(O_W, O_W), 0.0)) < prm_.fire_max_omega_std;
+}
+
 // ============================================================
 // update
 // ============================================================
@@ -473,8 +507,34 @@ bool Target::update(const std::vector<Armor> &observations, TimePoint timestamp)
   timestamp_ = timestamp;
   num_matched_ = 0;
 
-  const bool ok = associate_and_correct(obs);  // 2) gán + CORRECT trên prior đã predict
-  // Bị cổng loại liên tiếp (mô hình không theo kịp khi dừng/đảo chiều): khởi tạo lại từ quan sát hiện tại.
+  bool ok = associate_and_correct(obs);  // 2) gán + CORRECT trên prior đã predict
+
+  if (mode_ == TargetMode::Outpost)
+  {
+    if (!ok)
+    {
+      // Có quan sát nhưng bị cổng loại: thường do ω vừa đổi. Nới ω/θ rồi gán lại ngay frame này.
+      // Các slot cách nhau 120°, nới θ ±0.3 rad không thể gán nhầm slot.
+      inflate_rotation();
+      ok = associate_and_correct(obs);
+      if (ok) tools::logger()->info("Target: maneuver -> inflate omega, re-associated");
+    }
+    else if (nis_ > prm_.maneuver_nis)
+    {
+      // Vẫn qua cổng nhưng NIS cao liên tục: đang dừng / đổi chiều dần.
+      if (++high_nis_streak_ >= prm_.maneuver_frames)
+      {
+        inflate_rotation();
+        tools::logger()->info("Target: high NIS streak -> inflate omega");
+      }
+    }
+    else
+    {
+      high_nis_streak_ = 0;
+    }
+    if (ok) ++settle_frames_;
+  }
+
   reject_streak_ = ok ? 0 : reject_streak_ + 1;
   if (reinit_limit() > 0 && reject_streak_ >= reinit_limit())
   {
@@ -533,7 +593,10 @@ Prediction Target::predict(TimePoint query_time) const
   }
   else
   {
-    xp(O_TH) = wrap_pi(xp(O_TH) + xp(O_W) * dt);
+    // ω chưa hội tụ (vừa khởi tạo / dừng / đổi chiều): không ngoại suy theo ω sai,
+    // cho gimbal bám vị trí hiện tại của tấm cho đến khi ổn định lại.
+    const double w = (prm_.hold_when_unstable && !stable()) ? 0.0 : xp(O_W);
+    xp(O_TH) = wrap_pi(xp(O_TH) + w * dt);
     for (int k = 0; k < 3; ++k)
     {
       // h_model cho yaw = pháp tuyến RA NGOÀI (quy ước nội bộ của EKF).
