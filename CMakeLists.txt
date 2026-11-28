@@ -32,3 +32,12 @@ endif()
 
 add_executable(task1_sim src/task1_sim.cpp)
 target_link_libraries(task1_sim PRIVATE auto_aim sim_bridge)
+
+# ---- webcam_test: test nhận diện bằng webcam ----
+#add_executable(webcam_test src/webcam_test.cpp)
+#get_target_property(_t1_libs task1_sim LINK_LIBRARIES)
+#target_link_libraries(webcam_test PRIVATE ${_t1_libs})
+#get_target_property(_t1_inc task1_sim INCLUDE_DIRECTORIES)
+#if(_t1_inc)
+ # target_include_directories(webcam_test PRIVATE ${_t1_inc})
+#endif()

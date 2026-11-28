@@ -79,6 +79,7 @@ camera_name: "hikrobot"
 exposure_ms: 2.5
 gain: 16.9
 vid_pid: "2bdf:0001"
+flip_code: 2
 
 #  1  0  0
 #  0  1  0
@@ -100,7 +101,7 @@ can_interface: "can0"
 
 #####-----gimbal参数-----#####
 com_port: "/dev/ttyUSB0"
-baud_rate: 921600
+baud_rate: 115200
 
 yaw_kp: 0
 yaw_kd: 0
@@ -108,7 +109,7 @@ pitch_kp: 0
 pitch_kd: 0
 
 #####-----planner-----#####
-fire_thresh: 0.0035
+fire_thresh: 0.02
 
 max_yaw_acc: 50
 Q_yaw: [9e6, 0]
@@ -153,20 +154,26 @@ filter_param_sets:
     R_distance: 0.05
     angular_velocity_threshold: 999.0 # |w| >= 8 时使用（快速平移目标）
 
+
+control: true
+dry_run: false #true=tinh toan+plot, ko gui lenh; false khi da xem plan hop li
+bullet_speed: 25.0            # m/s, mặc định 25. Đặt bằng tốc độ đạn thật
+execution_delay_ms: 20.0      # ms, mặc định 20. Độ trễ từ lệnh đến khi nòng chuyển động
+fire_enabled: true           # mặc định false. Chỉ đặt true khi đã bắn tĩnh trúng
+t_gimbal_muzzle: [0.0, 0.0, 0.0]   # m, vị trí nòng so với gimbal, đo lại
+invert_pitch: true
+max_fire_visibility_deg: 60
+
 tracker:
   max_lost_time_s: 0.5     # mất quan sát quá lâu thì bỏ; nên <= target.reset_dt (0.6)
   confirm_frames: 3        # số frame xác nhận trước khi cho gimbal bám
 
-bullet_speed: 25.0            # m/s, mặc định 25. Đặt bằng tốc độ đạn thật
-execution_delay_ms: 20.0      # ms, mặc định 20. Độ trễ từ lệnh đến khi nòng chuyển động
-fire_enabled: false           # mặc định false. Chỉ đặt true khi đã bắn tĩnh trúng
-t_gimbal_muzzle: [0.0, 0.0, 0.0]   # m, vị trí nòng so với gimbal, đo lại
 # ============ TARGET: TIỀN ĐỒN (Task 2) ============
 target:
   mode: outpost
   output_mode: predict     # raw | filter | predict
 
-  fx: 2348.28              # xe thật
+  fx: 2083.84425847 
   sigma_pix: 1.0
   plate_width: 0.135
   depth_scale: 1.0
@@ -180,9 +187,9 @@ target:
   reinit_after_rejects: 10 # dừng/đảo chiều -> khởi tạo lại sau 10 frame bị loại
 
   r0: 0.275                # Ø550 mm
-  sigma_alpha: 2.0         # rad/s² (độ lệch chuẩn)
+  
   q_center: 0.001
-  outpost_by_name: true    # nếu detector gán sai class tiền đồn: đặt false
+  outpost_by_name: false    # nếu detector gán sai class tiền đồn: đặt false
   outpost_class_id: -1
   yaw_flip: true           # Solver dùng yaw hướng VÀO (quy ước planner). KIỂM TRA: tâm phải XA camera hơn tấm
 
@@ -191,12 +198,27 @@ target:
   maneuver_frames: 3
   inflate_omega: 3.0        # rad/s; ≈ biên độ đổi ω lớn nhất (2.5 -> -2.5 cần ~5, nhưng gán lại mỗi frame nên 3 là đủ)
   inflate_theta: 0.3        # rad
-  settle_frames: 8          # ~80 ms ở 100 fps
-  fire_max_omega_std: 0.4   # rad/s
   hold_when_unstable: true
+
+  #----not spin----
+  sigma_alpha: 2.0         # rad/s² (độ lệch chuẩn), (quay, doi chieu =2.0), bang tinh 0.5
+  fire_max_omega_std: 0.4   # rad/s (quay=0.4) ; bang tinh 0.8
+  settle_frames: 8          # ~80 ms ở 100 fps, 30fps 4-5
 
   # ---- hình học đã biết, TÙY CHỌN (vòng đầu trượt theo phương đứng thì bật) ----
   # fix_geometry: false
   # plate_heights: [-0.102, 0.0, 0.102]   # 1114/1216/1318 mm; thứ tự theo chiều tăng góc slot
   # center_z_prior: 1.216                 # z tâm trong world gốc gimbal: 1.216 - độ cao gimbal. ĐO LẠI
   # plate_angles_deg: [0, 120, 240]
+
+  # ---- Hinh hoc CHUA XAC NHAN -> de bo loc tu hoc, KHONG dong bang (Q = q^2 * dt) ----
+  q_r: 0.003                # m/sqrt(s). Cho r thich nghi. Chi ve 0 khi r da do/hoc chac chan
+  q_z: 0.001                # m/sqrt(s)
+  # ---- P0 ----
+  p_center: 0.1             # m
+  p_theta: 0.3              # rad
+  p_omega: 3.0              # rad/s (omega that khoang 2.5)
+  p_r: 0.04                 # m: coi r that co the lech ~4 cm so voi r0
+  p_z_seen: 0.03            # m, tam vua thay
+  p_z_unseen: 0.15          # m, PHAI >= 0.1 (cac tam cach nhau ~0.102 m do cao)
+  # Khong bat fix_geometry / plate_heights / center_z_prior cho den khi do duoc: bo loc tu hoc z_k theo tung tam.

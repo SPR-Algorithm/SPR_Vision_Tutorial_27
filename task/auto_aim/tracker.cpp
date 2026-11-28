@@ -1,5 +1,6 @@
 #include "tracker.hpp"
 
+#include <chrono>
 #include <vector>
 
 #include <yaml-cpp/yaml.h>
@@ -60,7 +61,7 @@ void Tracker::to_lost(const char *why)
 
 std::optional<Target> Tracker::track(const std::list<Armor> &observations, TimePoint timestamp)
 {
-  // Quan sát rỗng thì không gọi update; state giữ nguyên, predict() ngoại suy từ lần cập nhật cuối.
+  // Quan sat rong thi khong goi update; predict() ngoai suy tu lan cap nhat cuoi.
   bool updated = false;
   if (!observations.empty())
   {
@@ -68,7 +69,7 @@ std::optional<Target> Tracker::track(const std::list<Armor> &observations, TimeP
     updated = target_.update(vec, timestamp);
   }
 
-  // Target có thể tự khởi tạo lại bên trong (gián đoạn dài): coi như bắt đầu xác nhận lại.
+  // Target co the tu khoi tao lai ben trong (gian doan dai): coi nhu xac nhan lai tu dau.
   const bool reinitialized = updated && target_.generation() != last_generation_;
   last_generation_ = target_.generation();
 
@@ -92,9 +93,10 @@ std::optional<Target> Tracker::track(const std::list<Armor> &observations, TimeP
         if (reinitialized) confirm_count_ = 1;
         else if (++confirm_count_ >= confirm_frames_) set_state(State::Tracking, "confirmed");
       }
-      else
+      else if (since_last > max_lost_time_s_)
       {
-        to_lost("lost while detecting");  // chưa xác nhận mà mất thì bỏ, tránh nhận nhầm detection giả
+        // Tha 1-2 frame detect nhap nhay (min_confidence cao); chi bo khi mat lau.
+        to_lost("lost while detecting");
       }
       break;
 
@@ -124,7 +126,7 @@ std::optional<Target> Tracker::track(const std::list<Armor> &observations, TimeP
       break;
   }
 
-  // Target tự reset (filter phân kỳ) thì không còn gì để bám.
+  // Target tu reset (filter phan ky) thi khong con gi de bam.
   if ((state_ == State::Tracking || state_ == State::TempLost || state_ == State::Detecting) &&
       !target_.is_initialized())
     to_lost("filter reset internally");

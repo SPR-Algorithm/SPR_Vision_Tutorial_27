@@ -7,7 +7,6 @@
 #include "sim_bridge/foxglove_debug.hpp"
 #include "sim_bridge/simulation_config.hpp"
 #include "sim_bridge/simulator.hpp"
-#include "task/auto_aim/debug_utils.hpp"
 #include "task/auto_aim/planner/planner.hpp"
 #include "task/auto_aim/solver.hpp"
 #include "task/auto_aim/tracker.hpp"
@@ -177,10 +176,7 @@ try
       j["plan"]["fly_time"] = plan.fly_time;
       j["target"]["yaw"] = plan.target_yaw;
       j["target"]["pitch"] = plan.target_pitch;
-      j["gimbal"]["yaw"] = auto_aim::debug::gimbal_yaw(frame.q_world_gimbal);
-      j["gimbal"]["pitch"] = auto_aim::debug::gimbal_pitch(frame.q_world_gimbal);
       j["frame_age_ms"] = age_ms;
-      auto_aim::debug::fill_json(j, observations, target, plan.aim_xyza, plan.aim_id);
       if (plotter) plotter->plot(j);
     }
 
