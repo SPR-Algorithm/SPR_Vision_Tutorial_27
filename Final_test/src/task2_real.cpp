@@ -109,7 +109,21 @@ int main(int argc, char *argv[]) try{
     const bool coasting =(tracker.state()=="temporarily_lost"); //是否超时丢目标
     const bool trackering_state= tracking || coasting ; //锁定状态
     const bool ctrl = control_enabled && mode == io::GimbalMode::AUTO_AIM && plan.control && trackering_state && fresh; //是否可以控制
-    const bool fire = (tracking && plan.fire && fire_enabled); //是否建议开火
+    
+    // const double cmd_yaw   = plan.yaw;
+    // const double cmd_pitch = -plan.pitch;
+    // const double yaw_err   = std::abs(gs.yaw   - cmd_yaw);
+    // const double pitch_err = std::abs(gs.pitch - cmd_pitch);
+    // const bool aligned = yaw_err < 0.5 && pitch_err < 0.3;
+    // const bool fire = trackering_state && plan.fire && fire_enabled && aligned;
+
+    const bool fire = (trackering_state && plan.fire && fire_enabled); //是否建议开火
+
+    // const bool fire_now = (trackering_state && plan.fire && fire_enabled);
+    // static auto fire_hold_until = std::chrono::steady_clock::time_point{};
+    // if (fire_now) fire_hold_until = now + 150ms;
+    // const bool fire = fire_now || (now < fire_hold_until);
+
     
     if (ctrl) {
       gimbal.send(true, fire, plan.yaw, plan.yaw_vel, plan.yaw_acc,-plan.pitch, -plan.pitch_vel, -plan.pitch_acc); //发送预测后的云台角度
@@ -121,7 +135,7 @@ int main(int argc, char *argv[]) try{
 
     if (fire != last_fire) {
       tools::logger()->info(
-        "[Fire] fire={} plan.fire={} err={:.5f} (thr=0.0035) aim_id={} state={}",
+        "[Fire] fire={} plan.fire={} err={:.5f} (thr=0.03) aim_id={} state={}",
         fire, plan.fire, plan.tracking_error, plan.aim_id, tracker.state());
       last_fire = fire;
     }
